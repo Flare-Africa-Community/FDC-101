@@ -1,259 +1,207 @@
-# FDC-101: Flare Data Connector Examples
+# FDC-101 — Flare Data Connector (Fork with Data History Dashboard)
 
-Documented working examples demonstrating the use of the Flare Data Connector (FDC). This code starts from a simplified version of the [Flare Hardhat starter](https://github.com/flare-foundation/flare-hardhat-starter), and the purpose is purely educational. This first iteration focuses on how to bring external Web2 data sources onto the Flare blockchain.
+## 📖 Introduction
 
-##  What This Project Contains
+FDC-101 is a demonstration project showing how to bring real-world (Web2) data onto the blockchain using the Flare Data Connector (FDC). This fork extends the original functionality with a **Data History Dashboard** that gives the system "memory" by storing all fetched data historically.
 
-- **Web2Json Attestations**: Fetch and verify data from external APIs
-- **Weather Insurance**: Real-world insurance contracts using weather data
-- **Proof of Reserves**: Cryptographic proof systems for asset verification
-  
+The Flare Data Connector allows smart contracts to verify external data sources (like APIs) in a decentralized way. However, the default setup only handles the latest data. Our enhancement adds persistent storage for multiple data categories.
 
-##  Web2Json Attestation Example
+## 🆕 New Feature: Data History Dashboard (Multi-Category Data Tracking)
 
-### Star Wars API Integration
-- **Contract**: `StarWarsCharacterListV2` deployed at `0xE7f6ff7bD309621ae9e2339C829544E6C58bD8Ba`
-- **Network**: Coston2 Testnet
-- **Functionality**: Fetches character data from Star Wars API and processes it on-chain
-- **Verification**: [View on Block Explorer](https://coston2-explorer.flare.network/address/0xE7f6ff7bD309621ae9e2339C829544E6C58bD8Ba#code)
+### What Problem Does It Solve?
+The original FDC-101 only verifies and displays the most recent data fetch. There's no way to see historical data or track changes over time. This limits debugging, transparency, and the ability to build applications that need data history.
 
+### What It Does
+This feature adds an on-chain "memory" system that:
+- Records **every verified data point** fetched by FDC
+- Organizes data by **categories** (weather, crypto, API data, etc.)
+- Provides **easy retrieval** of past data
+- Enables building **dashboards** to visualize data trends
 
-### Web2Json Flow Diagram
+Think of it like giving your smart contract a database to remember everything it's ever seen!
 
-```mermaid
-sequenceDiagram
-    participant YourScript as Your Script (Web2Json.ts)
-    participant Verifier as FDC Verifier Server<br/>(web2json-verifier-test.flare.rocks)
-    participant FdcHub as FDC Hub Contract<br/>(on Flare blockchain)
-    participant Validators as Flare Validators<br/>(decentralized network)
-    participant StarWarsAPI as External API<br/>(swapi.info)
-    participant DALayer as Data Availability Layer<br/>(API endpoint)
-    participant FdcVerification as FDC Verification System<br/>(ContractRegistry)
-    participant SmartContract as Your Smart Contract<br/>(StarWarsCharacterListV2)
+## 🛠️ Implementation
 
-    Note over YourScript,SmartContract: Phase 1: Request Preparation & Submission
-    
-    YourScript->>Verifier: 1. API URL + JQ filter + ABI signature
-    Note right of YourScript: apiUrl: "https://swapi.info/api/people/3"<br/>postProcessJq: "{name: .name, height: .height, ...}"<br/>abiSignature: "{"components": [...], "type": "tuple"}"
-    
-    Verifier->>YourScript: 2. ABI-encoded request (hex string)
-    Note left of Verifier: Converts human-readable request<br/>to binary format for blockchain
-    
-    YourScript->>FdcHub: 3. Submit attestation request (pay fee)
-    Note right of YourScript: fdcHub.requestAttestation(abiEncodedRequest, {value: requestFee})
-    
-    Note over YourScript,SmartContract: Phase 2: Decentralized Data Acquisition & Verification
-    
-    FdcHub->>Validators: 4. Broadcast request (start voting round)
-    Note left of FdcHub: Creates voting round<br/>Round ID: 1063464
-    
-    Validators->>StarWarsAPI: 5. Fetch raw data independently
-    Note right of Validators: Each validator makes HTTP GET request<br/>to get raw JSON response
-    
-    StarWarsAPI->>Validators: 6. Return raw JSON data
-    Note left of StarWarsAPI: {"name": "R2-D2", "height": "96",<br/>"mass": "32", "films": [...], ...}
-    
-    Validators->>Validators: 7. Apply JQ filter to raw data
-    Note right of Validators: {name: .name, height: .height, mass: .mass,<br/>numberOfFilms: .films | length,<br/>uid: (.url | split("/") | .[-1] | tonumber)}
-    
-    Validators->>DALayer: 8. Submit attestations with processed data
-    Note right of Validators: Each validator submits their<br/>processed result for voting
-    
-    DALayer->>DALayer: 9. Generate Merkle proof from attestations
-    Note right of DALayer: Creates cryptographic proof<br/>when supermajority agrees
-    
-    Note over YourScript,SmartContract: Phase 3: Proof Retrieval & Smart Contract Usage
-    
-    YourScript->>DALayer: 10. Request proof by round ID
-    Note right of YourScript: retrieveDataAndProof(abiEncodedRequest, roundId)<br/>URL: coston2-data-availability.flare.network/api/v1/fdc/proof-by-request-round-raw
-    
-    DALayer->>YourScript: 11. Return proof (response_hex + merkle_proof)
-    Note left of DALayer: Returns:<br/>- response_hex: processed data<br/>- proof: merkle proof array
-    
-    YourScript->>SmartContract: 12. Deploy contract
-    Note right of YourScript: StarWarsCharacterListV2.new()
-    
-    YourScript->>SmartContract: 13. Call addCharacter() with proof
-    Note right of YourScript: characterList.addCharacter({<br/>merkleProof: proof.proof,<br/>data: decodedResponse<br/>})
-    
-    SmartContract->>FdcVerification: 14. Verify proof validity
-    Note right of SmartContract: ContractRegistry.getFdcVerification()<br/>.verifyJsonApi(_proof)
-    
-    FdcVerification->>SmartContract: 15. Proof verification result
-    Note left of FdcVerification: Returns true if proof is valid
-    
-    SmartContract->>SmartContract: 16. Calculate BMI & store data
-    Note right of SmartContract: bmi = (mass * 100 * 100) / (height * height)<br/>Store: {name: "R2-D2", numberOfMovies: 6,<br/>apiUid: 3, bmi: 34}
-    
-    SmartContract->>YourScript: 17. Return stored characters
-    Note left of SmartContract: getAllCharacters() returns<br/>processed character data with calculated BMI
+### 1. Smart Contract: DataHistory.sol
+
+Create `contracts/fdcExample/DataHistory.sol`:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.0;
+
+contract DataHistory {
+    // Mapping to store data history by category
+    mapping(string => string[]) public dataHistory;
+
+    // Event emitted when data is stored
+    event DataStored(string category, string data, uint256 timestamp);
+
+    /**
+     * @dev Stores new data in the specified category
+     * @param category The category of the data (e.g., "weather", "crypto")
+     * @param newData The data to store
+     */
+    function storeData(string memory category, string memory newData) public {
+        dataHistory[category].push(newData);
+        emit DataStored(category, newData, block.timestamp);
+    }
+
+    /**
+     * @dev Returns the number of data entries for a category
+     * @param category The category to query
+     * @return The count of data entries
+     */
+    function getDataCount(string memory category) public view returns (uint256) {
+        return dataHistory[category].length;
+    }
+
+    /**
+     * @dev Retrieves data by category and index
+     * @param category The category of the data
+     * @param index The index of the data entry
+     * @return The data at the specified index
+     */
+    function getDataByIndex(string memory category, uint256 index) public view returns (string memory) {
+        require(index < dataHistory[category].length, "Index out of range");
+        return dataHistory[category][index];
+    }
+}
 ```
 
-#### Step-by-Step Explanation of the flow:
+### 2. Hardhat Script Integration
 
-1. **Request Preparation**: Script sends Star Wars API URL and processing rules to FDC verifier server
-2. **Encode Request**: Server creates encoded attestation request
-3. **Submit to FDC Hub**: Encoded request submitted to FDC Hub contract on Flare blockchain
-4. **Voting Round**: Validators fetch data from Star Wars API during voting round
-5. **Verify & Vote**: Validators verify the data and vote on its authenticity
-6. **Generate Proof**: DA Layer generates cryptographic proof after round finalization
-7. **Request Proof**: Script requests proof from DA Layer
-8. **Return Proof**: DA Layer returns the cryptographic proof
-9. **Verify & Process**: Smart contract verifies proof and calculates BMI from character data
-10. **Store Onchain**: Enhanced character information stored permanently on Flare blockchain
+Update your FDC scripts to store data after verification. Here's an example integration:
 
-#### Key Components:
+```typescript
+import { ethers } from "hardhat";
 
-- **External API**: Source of real-world data (Star Wars API)
-- **FDC Verifier Server**: Prepares attestation requests
-- **FDC Hub Contract**: Manages attestation requests and voting rounds
-- **Validators**: Fetch and verify external data
-- **DA Layer**: Generates cryptographic proofs
-- **Smart Contract**: Processes verified data and stores results
+// ... existing FDC verification code ...
 
-### Weather Insurance Contracts (full demo soon)
-- **Min Temperature Insurance**: Insurance against low temperature events
-- **Weather ID Verification**: Location-based weather data verification
-- **Real-time Data**: Integration with OpenWeather API
+// After getting verified data
+const dataHistoryAddress = "0xYourDeployedDataHistoryContractAddress";
+const dataHistory = await ethers.getContractAt("DataHistory", dataHistoryAddress);
 
-____
-## Getting Started
+// Store the verified data with a category
+await dataHistory.storeData("starwars", JSON.stringify(characterData));
 
-### Prerequisites
-- Node.js (v16 or higher)
-- Yarn package manager
-- Flare testnet tokens (Coston2 faucet)
+console.log("✅ Data stored in history successfully!");
+```
 
-### Installation
+### 3. Frontend Dashboard
 
-1. **Clone the repository**:
+Create a simple HTML dashboard to view historical data:
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Data History Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+</head>
+<body>
+    <h1>Data History Dashboard</h1>
+    <div>
+        <label>Category:</label>
+        <input type="text" id="categoryInput" value="weather">
+        <button onclick="loadData()">Load Data</button>
+    </div>
+    <ul id="dataList"></ul>
+
+    <script>
+        const contractAddress = "0xYourDeployedDataHistoryContractAddress";
+        const abi = [
+            "function getDataCount(string) view returns (uint256)",
+            "function getDataByIndex(string, uint256) view returns (string)"
+        ];
+
+        async function loadData() {
+            if (!window.ethereum) {
+                alert("Please install MetaMask!");
+                return;
+            }
+
+            const provider = new ethers.providers.Web3Provider(window.ethereum);
+            const contract = new ethers.Contract(contractAddress, abi, provider);
+
+            const category = document.getElementById('categoryInput').value;
+            const count = await contract.getDataCount(category);
+            
+            const dataList = document.getElementById('dataList');
+            dataList.innerHTML = '';
+
+            for (let i = 0; i < count; i++) {
+                const data = await contract.getDataByIndex(category, i);
+                const li = document.createElement('li');
+                li.textContent = `${i + 1}: ${data}`;
+                dataList.appendChild(li);
+            }
+        }
+    </script>
+</body>
+</html>
+```
+
+## 🚀 Setup and Deployment
+
+1. **Deploy the DataHistory Contract:**
    ```bash
-   git clone https://github.com/TheVictorMunoz/FDC-101.git
-   cd FDC-101
+   npx hardhat run scripts/deployDataHistory.ts --network coston2
    ```
 
-2. **Install dependencies**:
+2. **Update FDC Scripts:**
+   - Add the integration code above to your existing FDC scripts
+   - Replace the contract address with your deployed DataHistory address
+
+3. **Run Examples:**
    ```bash
-   yarn install
+   yarn hardhat run scripts/fdcExample/Web2Json.ts --network coston2
    ```
 
-3. **Set up environment**:
-   ```bash
-   cp .env.example .env
-   ```
+## 📊 Example Usage
 
-4. **Configure your private key**:
-   Edit `.env` file and add your wallet's private key:
-   ```
-   PRIVATE_KEY=your_private_key_here
-   ```
+After running the Star Wars API example:
 
-5. **Get testnet tokens**:
-   - Visit [Coston2 Faucet](https://coston2-faucet.towolabs.com/)
-   - Enter your wallet address and request C2FLR tokens
- 
+```typescript
+// Contract calls
+await dataHistory.storeData("weather", "Sunny 28°C");
+await dataHistory.storeData("crypto", "BTC: $45,000");
 
-____
-
-##  Running Examples
-
-### Web2Json Example (Star Wars API)
-```bash
-yarn hardhat run scripts/fdcExample/Web2Json.ts --network coston2
+// Reading data
+const weatherCount = await dataHistory.getDataCount("weather"); // Returns 1
+const firstWeather = await dataHistory.getDataByIndex("weather", 0); // "Sunny 28°C"
 ```
 
-This will:
-- Submit an attestation request to FDC Hub
-- Wait for voting round finalization
-- Generate cryptographic proof
-- Deploy smart contract
-- Fetch and display Star Wars character data
+## 🎯 Benefits
 
-### Weather Insurance Examples
-```bash
-# Create weather insurance policy
-yarn hardhat run scripts/weatherInsurance/weatherId/createPolicy.ts --network coston2
+- **Complete Data Traceability**: Never lose historical data again
+- **Multi-Category Support**: Organize data by type (weather, finance, sports, etc.)
+- **Easy Integration**: Drop-in addition to existing FDC workflows
+- **Frontend Ready**: Build dashboards and analytics on top
+- **Educational**: Learn about on-chain storage patterns
 
-# Resolve weather insurance policy
-yarn hardhat run scripts/weatherInsurance/weatherId/resolvePolicy.ts --network coston2
-```
+## 🔮 Future Improvements
 
-##  Project Structure
+- Add timestamp tracking with each data entry
+- Implement data pagination for large datasets
+- Create React dashboard with charts (using Chart.js)
+- Add data validation and filtering
+- Support for structured data (JSON) instead of strings
 
-```
-├── contracts/
-│   ├── crossChainFdc/          # Cross-chain FDC contracts
-│   └── fdcExample/            # FDC example contracts
-├── scripts/
-│   ├── fdcExample/            # Web2Json and FDC examples
-│   ├── weatherInsurance/      # Weather insurance contracts
-│   ├── proofOfReserves/       # Proof of reserves functionality
-│   └── utils/                 # Utility functions
-├── utils/                     # Network utilities
-└── hardhat.config.ts         # Hardhat configuration
-```
+## 📄 License
 
-##  Configuration
+This project is licensed under the MIT License - see the LICENSE file for details.
 
-### Supported Networks
-- **Coston2 Testnet** (Chain ID: 114) - Primary testnet
-- **Coston Testnet** (Chain ID: 16)
-- **Songbird** (Chain ID: 19)
-- **Flare Mainnet** (Chain ID: 14)
-
-### Environment Variables
-```bash
-PRIVATE_KEY=your_wallet_private_key
-FLARE_RPC_API_KEY=your_flare_api_key
-FLARESCAN_API_KEY=your_flarescan_api_key
-OPEN_WEATHER_API_KEY=your_openweather_api_key
-```
-
-
-### FDC Attestation Types and Features
-- **Web2Json**: HTTP API data fetching and verification
-- **Payment Verification**: Payment transaction verification
-- **Balance Decreasing**: Balance change verification
-- **Address Validity**: Address format verification
-- **Block Height**: Block existence verification
-
-
-##  Example Output
-
-Running the Web2Json example produces:
-```
-Star Wars Characters:
-[
-  [
-    'R2-D2',
-    '6',
-    '3', 
-    '34',
-    name: 'R2-D2',
-    numberOfMovies: '6',
-    apiUid: '3',
-    bmi: '34'
-  ]
-]
-```
-
-##  Useful Links
-
-- **Voting Round Explorer**: https://coston2-systems-explorer.flare.rocks/
-- **Block Explorer**: https://coston2-explorer.flare.network/
-- **FDC Documentation**: https://dev.flare.network/fdc/
-- **Flare Developer Hub**: https://dev.flare.network/
-
-##  Contributing
+## 🤝 Contributing
 
 1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly on testnet
-5. Submit a PR
+2. Create your feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add some amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
 
-___
+We welcome contributions to improve the Data History Dashboard!
 
-Deepwiki: https://deepwiki.com/TheVictorMunoz/FDC-101 
+---
 
-___
+*This fork enhances FDC-101 with persistent data storage capabilities. Happy coding! 🚀*
