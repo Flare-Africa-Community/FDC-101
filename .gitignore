@@ -9,6 +9,16 @@ node_modules
 typechain-types
 
 .env
+.keystores/
 
+# Security
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+
+# Pre-commit hooks
+.git/hooks/pre-commit
 
 .DS_Store
