@@ -1,106 +1,26 @@
 # FDC-101: Flare Data Connector Examples
 
-Documented working examples demonstrating the use of the Flare Data Connector (FDC). This code starts from a simplified version of the [Flare Hardhat starter](https://github.com/flare-foundation/flare-hardhat-starter), and the purpose is purely educational. This first iteration focuses on how to bring external Web2 data sources onto the Flare blockchain.
+In this Submission, we concentrate on the use of the Flare Data Connector (FDC) to fetch and verify live data for exchange rates of real world currencies. We work on ensuring that this data is correctly fetched using the [Web2Json.ts script](https://github.com/kaksv/FDC-101/blob/master/scripts/fdcExample/Web2Json.ts) from which an attestation is made. Then the request to fetch the exchange rates is submitted. After this, the proofs and the data from the data availability layer is fetched. For this case we are using coston2. And then the returned exchange rates are submitted to our smart contract [Web2Json.sol](https://github.com/kaksv/FDC-101/blob/master/contracts/fdcExample/Web2Json.sol) for verification and usage in the smart contract for other purposes that we can derive such as comparing realworld prices of local currencies such as UGX to onchain prices of Tokens like FLR, XRP and other use cases.
 
 ##  What This Project Contains
 
-- **Web2Json Attestations**: Fetch and verify data from external APIs
-- **Weather Insurance**: Real-world insurance contracts using weather data
-- **Proof of Reserves**: Cryptographic proof systems for asset verification
+- **Web2Json Attestations**: Fetch and verify data from an external currencies API
+- **Proof of Credibility**: Prove that this data has not been tempered with from the different node runners
+- **Verification**: Cryptographic proofs that are verified by our smart contracts from the submissions made.
   
-
-##  Web2Json Attestation Example
-
-### Star Wars API Integration
-- **Contract**: `StarWarsCharacterListV2` deployed at `0xE7f6ff7bD309621ae9e2339C829544E6C58bD8Ba`
-- **Network**: Coston2 Testnet
-- **Functionality**: Fetches character data from Star Wars API and processes it on-chain
-- **Verification**: [View on Block Explorer](https://coston2-explorer.flare.network/address/0xE7f6ff7bD309621ae9e2339C829544E6C58bD8Ba#code)
-
-
-### Web2Json Flow Diagram
-
-```mermaid
-sequenceDiagram
-    participant YourScript as Your Script (Web2Json.ts)
-    participant Verifier as FDC Verifier Server<br/>(web2json-verifier-test.flare.rocks)
-    participant FdcHub as FDC Hub Contract<br/>(on Flare blockchain)
-    participant Validators as Flare Validators<br/>(decentralized network)
-    participant StarWarsAPI as External API<br/>(swapi.info)
-    participant DALayer as Data Availability Layer<br/>(API endpoint)
-    participant FdcVerification as FDC Verification System<br/>(ContractRegistry)
-    participant SmartContract as Your Smart Contract<br/>(StarWarsCharacterListV2)
-
-    Note over YourScript,SmartContract: Phase 1: Request Preparation & Submission
-    
-    YourScript->>Verifier: 1. API URL + JQ filter + ABI signature
-    Note right of YourScript: apiUrl: "https://swapi.info/api/people/3"<br/>postProcessJq: "{name: .name, height: .height, ...}"<br/>abiSignature: "{"components": [...], "type": "tuple"}"
-    
-    Verifier->>YourScript: 2. ABI-encoded request (hex string)
-    Note left of Verifier: Converts human-readable request<br/>to binary format for blockchain
-    
-    YourScript->>FdcHub: 3. Submit attestation request (pay fee)
-    Note right of YourScript: fdcHub.requestAttestation(abiEncodedRequest, {value: requestFee})
-    
-    Note over YourScript,SmartContract: Phase 2: Decentralized Data Acquisition & Verification
-    
-    FdcHub->>Validators: 4. Broadcast request (start voting round)
-    Note left of FdcHub: Creates voting round<br/>Round ID: 1063464
-    
-    Validators->>StarWarsAPI: 5. Fetch raw data independently
-    Note right of Validators: Each validator makes HTTP GET request<br/>to get raw JSON response
-    
-    StarWarsAPI->>Validators: 6. Return raw JSON data
-    Note left of StarWarsAPI: {"name": "R2-D2", "height": "96",<br/>"mass": "32", "films": [...], ...}
-    
-    Validators->>Validators: 7. Apply JQ filter to raw data
-    Note right of Validators: {name: .name, height: .height, mass: .mass,<br/>numberOfFilms: .films | length,<br/>uid: (.url | split("/") | .[-1] | tonumber)}
-    
-    Validators->>DALayer: 8. Submit attestations with processed data
-    Note right of Validators: Each validator submits their<br/>processed result for voting
-    
-    DALayer->>DALayer: 9. Generate Merkle proof from attestations
-    Note right of DALayer: Creates cryptographic proof<br/>when supermajority agrees
-    
-    Note over YourScript,SmartContract: Phase 3: Proof Retrieval & Smart Contract Usage
-    
-    YourScript->>DALayer: 10. Request proof by round ID
-    Note right of YourScript: retrieveDataAndProof(abiEncodedRequest, roundId)<br/>URL: coston2-data-availability.flare.network/api/v1/fdc/proof-by-request-round-raw
-    
-    DALayer->>YourScript: 11. Return proof (response_hex + merkle_proof)
-    Note left of DALayer: Returns:<br/>- response_hex: processed data<br/>- proof: merkle proof array
-    
-    YourScript->>SmartContract: 12. Deploy contract
-    Note right of YourScript: StarWarsCharacterListV2.new()
-    
-    YourScript->>SmartContract: 13. Call addCharacter() with proof
-    Note right of YourScript: characterList.addCharacter({<br/>merkleProof: proof.proof,<br/>data: decodedResponse<br/>})
-    
-    SmartContract->>FdcVerification: 14. Verify proof validity
-    Note right of SmartContract: ContractRegistry.getFdcVerification()<br/>.verifyJsonApi(_proof)
-    
-    FdcVerification->>SmartContract: 15. Proof verification result
-    Note left of FdcVerification: Returns true if proof is valid
-    
-    SmartContract->>SmartContract: 16. Calculate BMI & store data
-    Note right of SmartContract: bmi = (mass * 100 * 100) / (height * height)<br/>Store: {name: "R2-D2", numberOfMovies: 6,<br/>apiUid: 3, bmi: 34}
-    
-    SmartContract->>YourScript: 17. Return stored characters
-    Note left of SmartContract: getAllCharacters() returns<br/>processed character data with calculated BMI
-```
 
 #### Step-by-Step Explanation of the flow:
 
-1. **Request Preparation**: Script sends Star Wars API URL and processing rules to FDC verifier server
+1. **Request Preparation**: Script sends ope-er API URL and processing rules to FDC verifier server
 2. **Encode Request**: Server creates encoded attestation request
-3. **Submit to FDC Hub**: Encoded request submitted to FDC Hub contract on Flare blockchain
-4. **Voting Round**: Validators fetch data from Star Wars API during voting round
+3. **Submit to FDC Hub**: Encoded request submitted to FDC Hub contract on Flare coston2 testnet.
+4. **Voting Round**: Validators fetch data from Open-er API during voting round
 5. **Verify & Vote**: Validators verify the data and vote on its authenticity
 6. **Generate Proof**: DA Layer generates cryptographic proof after round finalization
 7. **Request Proof**: Script requests proof from DA Layer
 8. **Return Proof**: DA Layer returns the cryptographic proof
 9. **Verify & Process**: Smart contract verifies proof and calculates BMI from character data
-10. **Store Onchain**: Enhanced character information stored permanently on Flare blockchain
+10. **Store Onchain**: Enhanced character information stored permanently on Flare Coston2 Testnet
 
 #### Key Components:
 
@@ -111,18 +31,13 @@ sequenceDiagram
 - **DA Layer**: Generates cryptographic proofs
 - **Smart Contract**: Processes verified data and stores results
 
-### Weather Insurance Contracts (full demo soon)
-- **Min Temperature Insurance**: Insurance against low temperature events
-- **Weather ID Verification**: Location-based weather data verification
-- **Real-time Data**: Integration with OpenWeather API
-
 ____
 ## Getting Started
 
 ### Prerequisites
 - Node.js (v16 or higher)
 - Yarn package manager
-- Flare testnet tokens (Coston2 faucet)
+- Flare testnet tokens ([Coston2 faucet](https://faucet.flare.network/))
 
 ### Installation
 
@@ -210,50 +125,17 @@ OPEN_WEATHER_API_KEY=your_openweather_api_key
 ```
 
 
-### FDC Attestation Types and Features
-- **Web2Json**: HTTP API data fetching and verification
-- **Payment Verification**: Payment transaction verification
-- **Balance Decreasing**: Balance change verification
-- **Address Validity**: Address format verification
-- **Block Height**: Block existence verification
-
-
 ##  Example Output
 
 Running the Web2Json example produces:
 ```
-Star Wars Characters:
-[
-  [
-    'R2-D2',
-    '6',
-    '3', 
-    '34',
-    name: 'R2-D2',
-    numberOfMovies: '6',
-    apiUid: '3',
-    bmi: '34'
-  ]
-]
+{"USD":1,"AED":3.6725,"AFN":66.393969,"ALL":83.533384,"AMD":382.60599,"ANG":1.79,"AOA":913.848779,"ARS":1416.5,"AUD":1.531605,"AWG":1.79,"AZN":1.699479,"BAM":1.688778,"BBD":2,"BDT":122.098646,"BGN":1.688878,"BHD":0.376,"BIF":2947.379581,"BMD":1,"BND":1.301442,"BOB":6.928735,"BRL":5.281625,"BSD":1,"BTN":88.560185,"BWP":13.866735,"BYN":3.225888,"BZD":2,"CAD":1.401376,"CDF":2171.352729,"CHF":0.801026,"CLF":0.023769,"CLP":939.508204,"CNH":7.120607,"CNY":7.118732,"COP":3746.825701,"CRC":501.919547,"CUP":24,"CVE":95.209223,"CZK":20.960355,"DJF":177.721,"DKK":6.444901,"DOP":64.268873,"DZD":130.428156,"EGP":47.224372,"ERN":15,"ETB":152.013537,"EUR":0.863459,"FJD":2.279908,"FKP":0.760088,"FOK":6.445234,"GBP":0.759974,"GEL":2.704509,"GGP":0.760088,"GHS":11.278054,"GIP":0.760088,"GMD":73.588064,"GNF":8705.975256,"GTQ":7.659843,"GYD":209.199755,"HKD":7.771783,"HNL":26.298245,"HRK":6.505726,"HTG":131.034283,"HUF":332.315218,"IDR":16705.568386,"ILS":3.221526,"IMP":0.760088,"INR":88.560275,"IQD":1307.097483,"IRR":42465.059232,"ISK":126.532109,"JEP":0.760088,"JMD":160.469897,"JOD":0.709,"JPY":154.10949,"KES":129.126385,"KGS":87.411203,"KHR":4024.150762,"KID":1.531604,"KMF":424.793607,"KRW":1461.462561,"KWD":0.306898,"KYD":0.833333,"KZT":524.979463,"LAK":21743.349826,"LBP":89500,"LKR":304.037534,"LRD":182.912864,"LSL":17.158023,"LYD":5.457314,"MAD":9.271885,"MDL":16.948814,"MGA":4479.131572,"MKD":53.172463,"MMK":2096.750592,"MNT":3570.875013,"MOP":8.004936,"MRU":39.879705,"MUR":45.85314,"MVR":15.436367,"MWK":1745.201507,"MXN":18.336299,"MYR":4.142429,"MZN":63.901544,"NAD":17.158023,"NGN":1436.49131,"NIO":36.777655,"NOK":10.061317,"NPR":141.696296,"NZD":1.768424,"OMR":0.384497,"PAB":1,"PEN":3.368001,"PGK":4.257457,"PHP":58.966942,"PKR":282.567425,"PLN":3.652915,"PYG":7089.699024,"QAR":3.64,"RON":4.390426,"RSD":101.207173,"RUB":81.103334,"RWF":1457.156602,"SAR":3.75,"SBD":8.206495,"SCR":13.944316,"SDG":449.557992,"SEK":9.461672,"SGD":1.301442,"SHP":0.760088,"SLE":23.19938,"SLL":23199.379521,"SOS":571.679229,"SRD":38.463026,"SSP":4745.096829,"STN":21.154727,"SYP":11003.642176,"SZL":17.158023,"THB":32.412337,"TJS":9.272724,"TMT":3.499983,"TND":2.942286,"TOP":2.363477,"TRY":42.238257,"TTD":6.727637,"TVD":1.531604,"TWD":30.973721,"TZS":2426.831213,"UAH":42.033529,"UGX":3501.491531,"UYU":39.762558,"UZS":12059.24175,"VES":233.0458,"VND":26143.657021,"VUV":121.793989,"WST":2.788894,"XAF":566.391476,"XCD":2.7,"XCG":1.79,"XDR":0.735742,"XOF":566.391476,"XPF":103.038198,"YER":238.31513,"ZAR":17.157541,"ZMW":22.793802,"ZWL":26.3608} 
 ```
 
-##  Useful Links
 
-- **Voting Round Explorer**: https://coston2-systems-explorer.flare.rocks/
-- **Block Explorer**: https://coston2-explorer.flare.network/
-- **FDC Documentation**: https://dev.flare.network/fdc/
-- **Flare Developer Hub**: https://dev.flare.network/
-
-##  Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly on testnet
-5. Submit a PR
 
 ___
 
-Deepwiki: https://deepwiki.com/TheVictorMunoz/FDC-101 
+Built With ❤️ from @web3informatic
 
 ___
