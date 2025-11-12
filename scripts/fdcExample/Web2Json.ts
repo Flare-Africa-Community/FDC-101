@@ -15,8 +15,9 @@ const { WEB2JSON_VERIFIER_URL_TESTNET, VERIFIER_API_KEY_TESTNET, COSTON2_DA_LAYE
 // Request data
 // const apiUrl = "https://swapi.dev/api/people/3/";
 // const postProcessJq = `{name: .name, height: .height, mass: .mass, numberOfFilms: .films | length, uid: (.url | split("/") | .[-2] | tonumber)}`;
-const apiUrl = "https://swapi.info/api/people/3";
-const postProcessJq = `{name: .name, height: .height, mass: .mass, numberOfFilms: .films | length, uid: (.url | split("/") | .[-1] | tonumber)}`;
+const apiUrl = "https://open.er-api.com/v6/latest/USD";
+// const postProcessJq = `{name: .name, height: .height, mass: .mass, numberOfFilms: .films | length, uid: (.url | split("/") | .[-1] | tonumber)}`;
+const postProcessJq = `{rates: .rates}`;
 const httpMethod = "GET";
 // Defaults to "Content-Type": "application/json"
 const headers = "{}";
@@ -77,12 +78,13 @@ async function interactWithContract(characterList: StarWarsCharacterListV2Instan
 
     const decodedResponse = web3.eth.abi.decodeParameter(responseType, proof.response_hex);
     console.log("Decoded proof:", decodedResponse, "\n");
-    const transaction = await characterList.addCharacter({
-        merkleProof: proof.proof,
-        data: decodedResponse,
-    });
-    console.log("Transaction:", transaction.tx, "\n");
-    console.log("Star Wars Characters:\n", await characterList.getAllCharacters(), "\n");
+    // const transaction = await characterList.addCharacter({
+    //     merkleProof: proof.proof,
+    //     data: decodedResponse,
+    // });
+    // console.log("Transaction:", transaction.tx, "\n");
+    // console.log("Star Wars Characters:\n", await characterList.getAllCharacters(), "\n");
+    console.log("Star Wars Characters:\n", await characterList.returnPrice(proof.Proof), "\n");
 }
 
 async function main() {
